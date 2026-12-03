@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Review card · Front Desk</title>
+<style>
+/* A 4 by 6 inch counter card. Black on white so any printer and any phone camera can handle it. */
+:root{--accent:#111}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#0B0B1A;color:#F3F1EA;font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;display:grid;grid-template-columns:minmax(0,1fr);justify-items:center;gap:20px;padding:24px 16px 48px}
+.tools{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:center;max-width:4in;text-align:center;font-size:14.5px;color:#A9A7BD}
+.tools button{font:inherit;font-weight:600;font-size:16px;min-height:50px;padding:0 22px;border:0;border-radius:12px;background:#F4B942;color:#0B0B1A;cursor:pointer}
+.tools button:focus-visible{outline:3px solid #fff;outline-offset:3px}
+.card{width:4in;max-width:100%;aspect-ratio:2/3;background:#fff;color:#111;border-radius:14px;display:flex;flex-direction:column;align-items:center;text-align:center;padding:.36in .32in .28in;overflow:hidden;position:relative}
+.card::before{content:"";position:absolute;inset:0 0 auto;height:.16in;background:var(--accent)}
+.shop{font-size:13px;font-weight:700;letter-spacing:.16em;text-transform:uppercase;margin-top:.1in}
+h1{font-size:40px;line-height:1;letter-spacing:-.02em;margin:.2in 0 .08in;font-weight:800;text-wrap:balance}
+.ask{font-size:17px;color:#333;max-width:17em}
+.qr{flex:1;min-height:0;width:100%;display:grid;place-items:center;padding:.2in 0}
+.qr svg{width:auto;height:100%;max-width:100%;aspect-ratio:1}
+.how{font-size:14px;font-weight:600}
+.by{font-size:10.5px;color:#666;margin-top:.08in;letter-spacing:.04em}
+@page{size:4in 6in;margin:0}
+@media print{
+  body{background:#fff;padding:0;display:block}
+  .tools{display:none}
+  .card{width:4in;height:6in;border-radius:0;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+}
+</style>
+</head>
+<body>
+<div class="tools"><button id="print" type="button">Print this card</button><span>Prints on a 4 by 6 card. Stand it by the mirror or the register.</span></div>
+<div class="card" id="card">
+  <div class="shop" id="shop"></div>
+  <h1 id="line"></h1>
+  <p class="ask">Tell Google. It takes one minute and it means a lot to a small shop.</p>
+  <div class="qr" id="qr" role="img" aria-label="Code that opens the shop's Google page"></div>
+  <p class="how">Point your phone camera here</p>
+  <p class="by">Front Desk by The Plug AI</p>
+</div>
+
+<script src="../assets/demo-shop.js"></script>
+<script src="../assets/frontdesk.js?v=1"></script>
+<script src="../assets/qrcode.js"></script>
+<script>
+(function () {
+  var FD = window.FrontDesk, slug = (new URLSearchParams(location.search).get("s") || "demo").replace(/[^a-z0-9-]/g, "");
+  var LINES = { barber: "Loved your cut?", salon: "Love your hair?", braid: "Love your braids?" };
+
+  function start(cfg, accent) {
+    document.getElementById("shop").textContent = cfg.name;
+    document.getElementById("line").textContent = LINES[cfg.kind] || "Happy with your visit?";
+    document.title = cfg.name + " · review card";
+    if (accent) document.documentElement.style.setProperty("--accent", accent);
+    var qr = qrcode(0, "M");
+    qr.addData(FD.reviewLink(cfg));
+    qr.make();
+    document.getElementById("qr").innerHTML = qr.createSvgTag({ cellSize: 8, margin: 0, scalable: true });
+  }
+
+  document.getElementById("print").addEventListener("click", function () { window.print(); });
+
+  if (slug === "demo") return start(window.FD_DEMO, "#F4B942");
+  fetch("../shops.json").then(function (r) { return r.json(); }).then(function (all) {
+    var s = all[slug];
+    if (!s) { document.getElementById("shop").textContent = "Shop not found"; return; }
+    start(FD.fromSample(s), s.p && s.p.accent);
+  });
+})();
+</script>
+</body>
+</html>
