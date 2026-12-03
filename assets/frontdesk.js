@@ -149,10 +149,13 @@
     return out;
   }
 
-  function timeOptions(cfg, day) {
+  // nowMins: the minute of the day right now, when the day asked about is today.
+  // Leave it out for any other day.
+  function timeOptions(cfg, day, nowMins) {
     var t = (cfg.hours && cfg.hours[day]) || [0, 1440], out = [];
-    if (t[0] < 720) out.push("Morning");
-    if (t[0] < 1020 && t[1] > 720) out.push("Afternoon");
+    var from = Math.max(t[0], nowMins == null ? 0 : nowMins);
+    if (from < 720) out.push("Morning");
+    if (from < 1020 && t[1] > 720) out.push("Afternoon");
     if (t[1] > 1020) out.push("Evening");
     out.push("First opening");
     return out;
@@ -228,7 +231,8 @@
   }
 
   function whenPhrase(dayLabel, time) {
-    var day = /^(today|tomorrow)$/i.test(dayLabel) ? dayLabel.toLowerCase() : dayLabel;
+    // "Tomorrow" picked, then a time typed in ("Tomorrow around 2"), reads lower case mid-sentence too.
+    var day = String(dayLabel).replace(/^(today|tomorrow)\b/i, function (m) { return m.toLowerCase(); });
     if (!time) return "for " + day;
     var t = time.toLowerCase();
     if (t === "first opening") return "for the first opening " + (day === "today" || day === "tomorrow" ? day : "on " + day);
@@ -423,6 +427,20 @@
     });
   }
 
+  // Someone part way through booking types a question ("how much is a lining?")
+  // instead of picking a button. Returns the answer when the text is a question
+  // the front desk can answer, or null when it reads as their answer to the
+  // booking step ("Saturday", "a fade", "can I come at 3?").
+  function sideQuestion(cfg, raw, date) {
+    var r = reply(cfg, raw, date);
+    if (r.flow || r.intent === "unknown" || r.intent === "empty") return null;
+    if (r.intent === "price") return r;
+    var n = normalize(raw);
+    var asks = /\?\s*$/.test(String(raw)) ||
+      /^(what|whats|when|where|who|how|do|does|are|is|can|could|will|which) /.test(n + " ");
+    return asks ? r : null;
+  }
+
   // ---------- reading a Plug AI sample-site record (shops.json)
 
   function fromSample(s, opts) {
@@ -586,7 +604,7 @@
 
     // ----- conversation
 
-    var flow = null, greeted = false;
+    var flow = null, greeted = false, openRow = null;
 
     function scroll() { log.scrollTop = log.scrollHeight; }
 
@@ -626,13 +644,25 @@
       scroll();
     }
 
+    // Only the newest set of choices can be tapped. Older ones are switched off
+    // when the booking moves on or stops, so a late tap can't land on a step
+    // that is no longer there.
+    function retire() {
+      if (!openRow) return;
+      Array.prototype.forEach.call(openRow.children, function (c) { c.disabled = true; });
+      openRow = null;
+    }
+
     function options(list, onPick) {
+      retire();
       var row = el("div", "acts");
+      openRow = row;
       list.forEach(function (label) {
         var b = el("button", "act", label);
         b.type = "button";
         b.addEventListener("click", function () {
-          Array.prototype.forEach.call(row.children, function (c) { c.disabled = true; });
+          if (openRow !== row || !flow) return;
+          retire();
           b.classList.add("picked");
           hear(label);
           onPick(label);
@@ -652,7 +682,7 @@
       actions(r.actions);
     }
 
-    function endFlow() { flow = null; input.placeholder = ASK; }
+    function endFlow() { flow = null; retire(); input.placeholder = ASK; }
 
     function startBooking() {
       endFlow();
@@ -689,20 +719,23 @@
       options(days.map(function (d) { return d.label; }), function (v) {
         flow.day = v;
         var hit = days.filter(function (d) { return d.label === v; })[0];
-        askTime(hit ? hit.day : null);
+        askTime(hit ? hit.day : null, v === "Today");
       });
     }
 
-    function askTime(day) {
+    function askTime(day, today) {
       flow.step = "time";
+      flow.dayIndex = day;
+      flow.today = !!today;
       say("What time of day?");
-      options(day == null ? ["Morning", "Afternoon", "Evening", "First opening"] : timeOptions(cfg, day), function (v) {
+      options(day == null ? ["Morning", "Afternoon", "Evening", "First opening"] : timeOptions(cfg, day, today ? clock(cfg).mins : null), function (v) {
         flow.time = v;
         askName();
       });
     }
 
     function askName() {
+      retire();
       flow.step = "name";
       say("And your first name?");
       input.placeholder = "Your first name";
@@ -727,6 +760,15 @@
 
     function flowInput(text) {
       if (flow.step === "name") { flow.name = text.replace(/\s+/g, " ").slice(0, 40); return finishBooking(); }
+      // A question gets its answer, then the same booking step again.
+      var side = sideQuestion(cfg, text);
+      if (side) {
+        say(side.text);
+        actions(side.actions.filter(function (a) { return !a.flow; }));
+        if (flow.step === "service") return askService();
+        if (flow.step === "day") return askDay();
+        return askTime(flow.dayIndex, flow.today);
+      }
       if (flow.step === "service") { flow.service = text; return askDay(); }
       if (flow.step === "day") { flow.day = text; return askTime(null); }
       if (flow.step === "time") { flow.time = null; flow.day = flow.day + " " + text; return askName(); }
@@ -815,6 +857,7 @@
     clock: clock,
     dayOptions: dayOptions,
     timeOptions: timeOptions,
+    sideQuestion: sideQuestion,
     findServices: findServices,
     namesService: namesService,
     bookingText: bookingText,

@@ -128,6 +128,8 @@ test("booking request text", () => {
   assert.match(FD.bookingText(shop, { name: "Dee", service: "Not sure yet", day: "Today", time: "Evening" }), /Can I book a time for this evening\?/);
   assert.match(FD.bookingText(shop, { name: "Dee", service: "Edge up", day: "Tomorrow", time: "First opening" }), /book an Edge up for the first opening tomorrow\?/);
   assert.match(FD.bookingText(shop, { name: "Dee", service: "Lining", day: "Friday", time: "First opening" }), /for the first opening on Friday\?/);
+  // A day picked by button, then a time typed in.
+  assert.match(FD.bookingText(shop, { name: "Dee", service: "Lining", day: "Tomorrow around 2", time: null }), /book a Lining for tomorrow around 2\?/);
 });
 
 test("day and time choices follow the shop's hours", () => {
@@ -135,6 +137,28 @@ test("day and time choices follow the shop's hours", () => {
   assert.equal(FD.dayOptions(shop, thuLate)[0].label, "Tomorrow");
   assert.deepEqual(FD.timeOptions(shop, 5), ["Morning", "Afternoon", "Evening", "First opening"]);
   assert.deepEqual(FD.timeOptions({ hours: [[780, 1020]] }, 0), ["Afternoon", "First opening"]);
+});
+
+test("today's time choices leave out the part of the day that is over", () => {
+  // Thursday is open 9 AM to 7 PM. The third value is the minute of the day right now.
+  assert.deepEqual(FD.timeOptions(shop, 3, 600), ["Morning", "Afternoon", "Evening", "First opening"]);
+  assert.deepEqual(FD.timeOptions(shop, 3, 900), ["Afternoon", "Evening", "First opening"]);
+  assert.deepEqual(FD.timeOptions(shop, 3, 1050), ["Evening", "First opening"]);
+  // Any other day still gets the whole day.
+  assert.deepEqual(FD.timeOptions(shop, 3), ["Morning", "Afternoon", "Evening", "First opening"]);
+});
+
+test("a question typed in the middle of booking is told apart from an answer", () => {
+  const side = (q) => FD.sideQuestion(shop, q, thuNoon);
+  assert.equal(side("how much is a lining?").text, "Lining is $15.");
+  assert.equal(side("prices").intent, "price");
+  assert.equal(side("do you take cash app?").intent, "pay");
+  assert.equal(side("what time do you close").intent, "hours");
+  assert.equal(side("where do I park?").intent, "parking");
+  // These are answers to "what do you need", "what day" and "what time".
+  for (const a of ["Haircut", "kids cut", "a fade", "Saturday", "tomorrow", "any time saturday", "late afternoon", "morning", "can I come at 3?", "do you sell durags?"]) {
+    assert.equal(side(a), null, a);
+  }
 });
 
 test("where a request goes", () => {
