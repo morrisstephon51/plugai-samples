@@ -41,6 +41,8 @@
   var HOLIDAY = /\b(holidays?|christmas|xmas|thanksgiving|new years?|nye|easter|juneteenth|memorial day|labor day|mlk|independence day|4th of july|fourth of july|july 4th|black friday)\b/;
   var DATE = /\b(jan(uary)?|feb(ruary)?|mar(ch)?|apr(il)?|may|june?|july?|aug(ust)?|sept?(ember)?|oct(ober)?|nov(ember)?|dec(ember)?) \d{1,2}(st|nd|rd|th)?\b|\b(the|on) ([1-9]|[12]\d|3[01])(st|nd|rd|th)\b(?! (st|street|ave|avenue|pl|place|rd|road|blvd|ct|court|dr|drive|and)\b)/;
   var STOP = /^(cancel|stop|never ?mind|nvm|forget it|no thanks|no thank you|quit|exit)$/;
+  // A typed day that already says when ("this afternoon", "saturday at 2").
+  var TIMED = /\b(morning|afternoon|evening|night|tonight|noon|midday|lunch|lunchtime|\d{1,2} ?(am|pm)|\d{1,2} \d{2}|(at|around|about|after|before|by) \d{1,2})\b/;
 
   // ---------- small helpers
 
@@ -481,10 +483,13 @@
   // instead of picking a button. Returns the answer when the text is a question
   // the front desk can answer, or null when it reads as their answer to the
   // booking step ("Saturday", "a fade", "can I come at 3?").
-  function sideQuestion(cfg, raw, date) {
+  // nameStep: they were asked for a first name, so only a plain question
+  // counts. "Cash" and "Price" are names.
+  function sideQuestion(cfg, raw, date, nameStep) {
     var r = reply(cfg, raw, date);
     if (r.flow || r.intent === "unknown" || r.intent === "empty") return null;
-    if (r.intent === "price" || r.intent === "change") return r;
+    if (r.intent === "change") return r;
+    if (r.intent === "price" && !nameStep) return r;
     var n = normalize(raw);
     var asks = /\?\s*$/.test(String(raw)) ||
       /^(what|whats|when|where|who|how|do|does|are|is|can|could|will|which) /.test(n + " ");
@@ -808,12 +813,22 @@
       actions(sendActions(cfg, body, "Send it to the shop"));
     }
 
+    // A day typed in gets the same care as a tapped one: that day's hours, and
+    // for today only what is left of it.
+    function typedDay(text) {
+      var n = normalize(text), asked = daysAsked(n, cfg);
+      flow.day = text;
+      // The time came with the day ("this afternoon"), so it isn't asked again.
+      if (TIMED.test(n)) { flow.time = null; return askName(); }
+      if (asked.length !== 1) return askTime(null);
+      askTime(asked[0], asked[0] === clock(cfg).day && /\b(today|now)\b/.test(n));
+    }
+
     function flowInput(text) {
       // "Never mind" stops the booking instead of being booked.
       if (STOP.test(normalize(text))) { endFlow(); say("No problem. Ask me anything else."); return; }
-      if (flow.step === "name") { flow.name = text.replace(/\s+/g, " ").slice(0, 40); return finishBooking(); }
       // A question gets its answer, then the same booking step again.
-      var side = sideQuestion(cfg, text);
+      var side = sideQuestion(cfg, text, null, flow.step === "name");
       if (side) {
         // Changing a booking they already have is not part of making a new one.
         if (side.intent === "change") endFlow();
@@ -822,10 +837,12 @@
         if (!flow) return;
         if (flow.step === "service") return askService();
         if (flow.step === "day") return askDay();
+        if (flow.step === "name") return askName();
         return askTime(flow.dayIndex, flow.today);
       }
+      if (flow.step === "name") { flow.name = text.replace(/\s+/g, " ").slice(0, 40); return finishBooking(); }
       if (flow.step === "service") { flow.service = text; return askDay(); }
-      if (flow.step === "day") { flow.day = text; return askTime(null); }
+      if (flow.step === "day") return typedDay(text);
       if (flow.step === "time") { flow.time = null; flow.day = flow.day + " " + text; return askName(); }
     }
 
