@@ -19,7 +19,7 @@ function fakeNode(tag) {
 globalThis.document = {
   body: fakeNode("body"),
   createElement: fakeNode,
-  createTextNode: (text) => ({ tag: "#text", children: [], textContent: text }),
+  createTextNode: (text) => ({ tag: "#text", className: "", children: [], textContent: text }),
   getElementById: () => null,
   querySelector: () => null
 };
@@ -44,9 +44,9 @@ const shop = {
 // Chicago is UTC-6 in December. Dec 3, 2026 is a Thursday.
 const thu3pm = new Date("2026-12-03T21:00:00Z");
 
-function open(t, now = thu3pm) {
+function open(t, now = thu3pm, cfg = shop) {
   t.mock.timers.enable({ apis: ["Date"], now });
-  const root = FD.mount(shop, { open: true }).host.shadow;
+  const root = FD.mount(cfg, { open: true }).host.shadow;
   const walk = (n, out = []) => { out.push(n); n.children.forEach((c) => walk(c, out)); return out; };
   const text = (n) => n.textContent + n.children.map(text).join("");
   const find = (cls) => walk(root).find((n) => n.className.split(" ").includes(cls));
@@ -145,4 +145,80 @@ test("a question typed while booking gets answered and the booking carries on", 
   const sent = page.lines().join("\n");
   assert.match(sent, /Hi, it's Dee\. Can I book a Lining for Saturday morning\?/);
   assert.doesNotMatch(sent, /Can I book a how much/);
+});
+
+test("typing today at 3 PM leaves the morning out, the same as tapping it", (t) => {
+  const page = open(t);
+  page.tap("Book a time");
+  page.tap("Haircut");
+  page.type("today");
+  assert.deepEqual(page.choices(), ["Afternoon", "Evening", "First opening"]);
+  page.tap("Afternoon");
+  page.type("Dee");
+  assert.match(page.lines().join("\n"), /Hi, it's Dee\. Can I book a Haircut for this afternoon\?/);
+});
+
+test("a typed day gets that day's own hours", (t) => {
+  // Saturday closes at 2 PM here, so there is no evening to offer.
+  const shortSat = { ...shop, hours: shop.hours.map((h, i) => (i === 5 ? [540, 840] : h)) };
+  for (const words of ["saturday", "Sat", "saturday works"]) {
+    const page = open(t, thu3pm, shortSat);
+    page.tap("Book a time");
+    page.tap("Haircut");
+    page.type(words);
+    assert.deepEqual(page.choices(), ["Morning", "Afternoon", "First opening"], words);
+    t.mock.timers.reset();
+  }
+  // Tomorrow is Friday: open 9 AM to 8 PM, the whole day.
+  const page = open(t);
+  page.tap("Book a time");
+  page.tap("Haircut");
+  page.type("tomorrow");
+  assert.deepEqual(page.choices(), ["Morning", "Afternoon", "Evening", "First opening"]);
+});
+
+test("a day typed with its time is not asked for the time again", (t) => {
+  for (const [words, reads] of [
+    ["this afternoon", "for this afternoon"],
+    ["tomorrow morning", "for tomorrow morning"],
+    ["Saturday at 2", "for Saturday at 2"],
+    ["today around 5:30", "for today around 5:30"],
+    ["tonight", "for tonight"]
+  ]) {
+    const page = open(t);
+    page.tap("Book a time");
+    page.tap("Haircut");
+    page.type(words);
+    assert.equal(page.lines().at(-1), "And your first name?", words);
+    page.type("Dee");
+    assert.ok(page.lines().join("\n").includes("Hi, it's Dee. Can I book a Haircut " + reads + "?"), words + ": " + page.lines().at(-2));
+    t.mock.timers.reset();
+  }
+});
+
+test("a question at the first-name prompt is answered, not taken as the name", (t) => {
+  const page = open(t);
+  page.tap("Book a time");
+  page.tap("Haircut");
+  page.tap("Tomorrow");
+  page.tap("Morning");
+  page.type("how much is a lining?");
+  assert.deepEqual(page.lines().slice(-2), ["Lining is $15.", "And your first name?"]);
+  page.type("Dee");
+  const sent = page.lines().join("\n");
+  assert.match(sent, /Hi, it's Dee\. Can I book a Haircut for tomorrow morning\?/);
+  assert.doesNotMatch(sent, /it's how much/);
+});
+
+test("a first name that is also a front-desk word stays a name", (t) => {
+  for (const name of ["Cash", "Price", "Will", "Sunny", "May"]) {
+    const page = open(t);
+    page.tap("Book a time");
+    page.tap("Haircut");
+    page.tap("Tomorrow");
+    page.tap("Morning");
+    page.type(name);
+    assert.match(page.lines().join("\n"), new RegExp("Hi, it's " + name + "\\. Can I book a Haircut for tomorrow morning\\?"), name);
+    t.mock.timers.reset();
+  }
 });
