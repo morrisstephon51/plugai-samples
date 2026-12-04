@@ -16,7 +16,7 @@ fetch("../shops.json").then(function(r){return r.json()}).then(function(all){
  var t=T[s.th],p=s.p,tel="+1"+s.ph.replace(/\D/g,""),addr=s.ad+", Chicago, IL";
  var dir="https://www.google.com/maps/dir/?api=1&destination="+encodeURIComponent(addr);
  var n=Math.floor(parseFloat(s.r)+0.5),stars="★★★★★".slice(0,n)+"☆☆☆☆☆".slice(0,5-n);
- var brand=s.br||s.n;
+ var brand=s.br||s.n,fd=s.fd||{},pr=fd.prices||{};
  var l=document.createElement("link");l.rel="stylesheet";l.href="https://fonts.googleapis.com/css2?"+t.f+"&display=swap";document.head.appendChild(l);
  var R=document.documentElement.style,v={bg:p.bg,bg2:p.bg2,ink:p.ink,muted:p.muted,accent:p.accent,"accent-ink":p.accent_ink,accent2:p.accent2,line:p.line,card:p.card,display:t.d,body:t.b,radius:t.r,"t-brand-size":t.bs,"t-brand-track":t.bt,"t-brand-case":t.bc,"t-h1-weight":t.h1w,"t-h1-max":t.h1m,"t-h1-lh":t.h1l,"t-h1-track":t.h1t,"t-h1-case":t.h1c,"t-h2-weight":t.h2w,"t-h2-max":t.h2m,"t-em-style":t.em,"t-pattern-opacity":t.po,"t-map-filter":t.mf};
  for(var k in v)R.setProperty("--"+k,v[k]);
@@ -25,8 +25,8 @@ fetch("../shops.json").then(function(r){return r.json()}).then(function(all){
  h+='<nav><div class="wrap"><a class="brand" href="#top">'+e(brand)+'</a><div class="navlinks"><a href="#services">Services</a><a href="#reviews">Reviews</a><a href="#visit">Hours &amp; location</a></div><a class="btn btn-primary nav-call" href="tel:'+tel+'">Call</a></div></nav>';
  h+='<header class="hero" id="top">'+pat(s.th,p.accent,p.accent2)+'<div class="wrap"><span class="eyebrow">'+e(s.ey)+'</span><h1>'+s.hl+'</h1><p class="lede">'+e(s.le)+'</p><div class="cta">'+call+'<a class="btn btn-ghost" href="'+dir+'">Get directions</a></div><div class="proof"><span class="stars" aria-hidden="true">'+stars+'</span><span><strong>'+e(s.r)+'</strong> from '+s.rc+' Google reviews</span><span class="openchip">'+(s.hr?'<span class="dot" id="opendot"></span><span id="opentext">'+e(s.nb)+'</span>':e(s.nb))+'</span></div></div></header>';
  h+='<section id="services" class="alt"><div class="wrap"><h2>'+e(s.st)+'</h2><p class="sub">'+e(s.ss)+'</p><div class="menu">';
- s.sv.forEach(function(i){h+='<div class="item"><div class="row"><h3>'+e(i[0])+'</h3><span class="price">$ —</span></div><p>'+e(i[1])+'</p></div>'});
- h+='</div><p class="note">Sample menu. Your real services and prices go here, and you can change them any time.</p></div></section>';
+ s.sv.forEach(function(i){h+='<div class="item"><div class="row"><h3>'+e(i[0])+'</h3><span class="price">'+(pr[i[0]]?e(pr[i[0]]):"$ —")+'</span></div><p>'+e(i[1])+'</p></div>'});
+ h+='</div>'+(fd.live?'':'<p class="note">Sample menu. Your real services and prices go here, and you can change them any time.</p>')+'</div></section>';
  h+='<section id="reviews"><div class="wrap"><div class="rating-big"><span class="num">'+e(s.r)+'</span><div><div class="stars" aria-hidden="true">'+stars+'</div><div style="color:var(--muted)">'+s.rc+' reviews on Google</div></div></div><h2>'+e(s.rt)+'</h2>';
  if(s.q&&s.q.length){h+='<div class="quotes">';s.q.forEach(function(q){h+='<blockquote class="quote"><span class="q">“</span>'+e(q)+'<footer>FROM A GOOGLE REVIEW</footer></blockquote>'});h+='</div>'}
  if(s.tm&&s.tm.length){h+='<div class="quotes" style="margin-top:14px">';s.tm.forEach(function(q){h+='<div class="quote" style="font-size:17px">'+e(q)+'<footer>WHAT REVIEWS SAY</footer></div>'});h+='</div>'}
@@ -42,6 +42,7 @@ fetch("../shops.json").then(function(r){return r.json()}).then(function(all){
  h+='<footer class="foot"><div class="wrap"><span>© '+e(s.n)+' · '+e(s.ad)+'</span><span>Website by The Plug AI</span></div><div class="wrap"><div class="pitch"><b>Like what you see?</b> This sample was built for '+e(s.n)+' by Stefan at The Plug AI. The finished site is $350 total ($175 to start, the rest once you approve it), with your real photos, services and prices. Text or call Stefan at <a href="sms:+17086829676">708-682-9676</a>.</div></div></footer>';
  h+='<div class="callbar"><a class="btn btn-primary" href="tel:'+tel+'">Call now</a><a class="btn btn-ghost" style="background:var(--bg)" href="'+dir+'">Directions</a></div>';
  document.body.innerHTML=h;
+ if(s.fd||new URLSearchParams(location.search).get("desk")==="1"){var fs=document.createElement("script");fs.src="../assets/frontdesk.js?v=1";fs.onload=function(){FrontDesk.mount(FrontDesk.fromSample(s,{plug:"+17086829676"}))};document.head.appendChild(fs)}
  if(!s.hm)return;
  var hours=s.hm,now=new Date(new Date().toLocaleString("en-US",{timeZone:"America/Chicago"})),idx=(now.getDay()+6)%7;
  var row=document.querySelector('#hours tr[data-day="'+idx+'"]');if(row)row.classList.add("today");

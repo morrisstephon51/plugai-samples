@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="claude:viewport-fit-sides" content="cover">
+<title>Front Desk</title>
+<meta property="og:title" content="Front Desk by The Plug AI">
+<meta property="og:description" content="Your hands are busy. Your shop still answers.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Instrument+Sans:wght@400;500;600;700&display=swap">
+<style>
+/* Layout: one phone-width column, left aligned. The text thread is the picture. */
+:root{
+  color-scheme:dark;
+  --space:#0B0B1A;      /* Deep Space, the ground */
+  --raised:#15152B;     /* panels and the desk's side of the thread */
+  --ink:#F3F1EA;
+  --muted:#A9A7BD;
+  --gold:#F4B942;       /* Amber Gold: the one loud color */
+  --indigo:#5B4FE8;     /* Electric Indigo: the customer's side of the thread */
+  --line:#2A2A4C;
+  --display:"Bricolage Grotesque","Arial Narrow",Impact,sans-serif;
+  --text:"Instrument Sans",system-ui,-apple-system,"Segoe UI",sans-serif;
+  /* What the Front Desk widget reads from the page it sits on */
+  --card:var(--raised);--accent:var(--gold);--accent-ink:var(--space);--radius:12px;--body:var(--text);
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--space);color:var(--ink);font-family:var(--text);font-size:17px;line-height:1.55;-webkit-font-smoothing:antialiased}
+a{color:inherit}
+.wrap{width:100%;max-width:720px;margin-inline:auto;padding-left:max(20px,env(safe-area-inset-left,0px));padding-right:max(20px,env(safe-area-inset-right,0px))}
+:focus-visible{outline:3px solid var(--gold);outline-offset:3px}
+
+.top{padding-block:18px;border-bottom:1px solid var(--line)}
+.top .wrap{display:flex;justify-content:space-between;align-items:baseline;gap:12px}
+.mark{font-family:var(--display);font-weight:800;font-size:19px;letter-spacing:-.01em;text-decoration:none}
+.mark i{font-style:normal;color:var(--gold)}
+.top span{font-size:13px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}
+
+.hero{padding-block:clamp(44px,9vw,84px) clamp(36px,7vw,60px)}
+.eyebrow{font-size:13px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:var(--gold)}
+h1{font-family:var(--display);font-weight:800;font-size:clamp(40px,10.5vw,76px);line-height:.96;letter-spacing:-.025em;margin:16px 0 22px;text-wrap:balance}
+h1 em{font-style:normal;color:var(--gold)}
+.lede{font-size:clamp(18px,2.6vw,21px);color:var(--muted);max-width:34em}
+.lede b{color:var(--ink);font-weight:600}
+.cta{display:flex;flex-wrap:wrap;gap:12px;margin-top:30px}
+.btn{display:inline-flex;align-items:center;justify-content:center;min-height:54px;padding:0 24px;border-radius:12px;border:2px solid transparent;font:600 17px/1 var(--text);text-decoration:none;cursor:pointer;transition:transform .15s ease}
+.btn:active{transform:scale(.98)}
+.btn.gold{background:var(--gold);color:var(--space)}
+.btn.line{border-color:var(--line);background:transparent;color:var(--ink)}
+.btn.line:hover{border-color:var(--ink)}
+.reach{margin-top:16px;font-size:15px;color:var(--muted)}
+.reach b{color:var(--ink);font-weight:600;user-select:all;font-variant-numeric:tabular-nums}
+
+section{padding-block:clamp(40px,7vw,68px);border-top:1px solid var(--line)}
+h2{font-family:var(--display);font-weight:800;font-size:clamp(28px,6vw,42px);line-height:1.04;letter-spacing:-.02em;margin-bottom:12px;text-wrap:balance}
+.sub{color:var(--muted);max-width:36em;margin-bottom:28px}
+
+/* The thread: a customer asks, the desk answers, the owner's phone gets the request. */
+.thread{display:flex;flex-direction:column;gap:10px;max-width:520px}
+.b{max-width:86%;padding:12px 16px;border-radius:20px;font-size:16.5px;line-height:1.4;white-space:pre-line;font-variant-numeric:tabular-nums}
+.b.ask{align-self:flex-end;background:var(--indigo);color:#fff;border-bottom-right-radius:6px}
+.b.ans{align-self:flex-start;background:var(--raised);border:1px solid var(--line);border-bottom-left-radius:6px}
+.lands{margin-top:22px;padding:18px;border:1.5px solid var(--gold);border-radius:16px;max-width:520px}
+.lands small{display:block;font-size:12.5px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:var(--gold);margin-bottom:8px}
+.lands p{font-size:17px;line-height:1.45}
+.fine{margin-top:18px;font-size:14.5px;color:var(--muted);max-width:36em}
+
+.parts{display:grid;gap:26px}
+.part h3{font-family:var(--display);font-weight:600;font-size:22px;letter-spacing:-.01em;margin-bottom:4px}
+.part h3 span{color:var(--gold)}
+.part p{color:var(--muted);max-width:34em}
+.part a{display:inline-block;margin-top:8px;font-weight:600;color:var(--ink);text-underline-offset:4px;text-decoration-color:var(--gold);padding-block:8px}
+
+.rules{list-style:none;display:grid;gap:14px;max-width:34em}
+.rules li{padding-left:18px;border-left:3px solid var(--indigo)}
+
+.band{background:var(--gold);color:var(--space);border-top:0}
+.band h2{margin-bottom:8px}
+.band p{max-width:30em;font-weight:500}
+.band .btn{background:var(--space);color:var(--ink);margin-top:22px}
+.band .num{display:block;margin-top:14px;font-family:var(--display);font-weight:800;font-size:clamp(30px,8vw,46px);letter-spacing:-.01em;user-select:all;font-variant-numeric:tabular-nums}
+.band :focus-visible{outline-color:var(--space)}
+
+.foot{padding-block:26px 120px;font-size:14px;color:var(--muted);border-top:1px solid var(--line)}
+@media (prefers-reduced-motion:reduce){.btn{transition:none}}
+</style>
+</head>
+<body>
+<header class="top"><div class="wrap"><a class="mark" href="https://theplugai.info">The Plug <i>AI</i></a><span>Front Desk</span></div></header>
+
+<main>
+<div class="hero"><div class="wrap">
+  <p class="eyebrow">For barbershops, salons and braiders</p>
+  <h1>Your hands are busy. <em>Your shop still answers.</em></h1>
+  <p class="lede">Front Desk lives on your website. It answers what people call to ask. It turns <b>"can I get in Saturday?"</b> into a text on your phone.</p>
+  <div class="cta">
+    <button class="btn gold" id="try" type="button">Try it on a demo shop</button>
+    <a class="btn line" href="sms:+17086829676?&body=I%20want%20Front%20Desk%20for%20my%20shop.">Text Stefan</a>
+  </div>
+  <p class="reach">Or text <b>708-682-9676</b></p>
+</div></div>
+
+<section><div class="wrap">
+  <h2>The same questions. All day.</h2>
+  <p class="sub">A customer asks. The front desk answers from your hours and your prices. You keep cutting.</p>
+  <div class="thread" id="thread" aria-label="Sample questions and the front desk's answers"></div>
+  <div class="lands"><small>Lands on your phone</small><p id="lands"></p></div>
+  <p class="fine">These answers are live. They come from the demo shop's hours and prices right now. Yours come from yours.</p>
+</div></section>
+
+<section><div class="wrap">
+  <h2>What you get</h2>
+  <p class="sub">Set up for you. Nothing to learn.</p>
+  <div class="parts">
+    <div class="part"><h3><span>On your site.</span> The front desk.</h3><p>Hours, prices, where you are and who cuts. Booking requests go to your texts with the name, the service and the day.</p></div>
+    <div class="part"><h3><span>In your pocket.</span> The owner page.</h3><p>Three texts ready to go from your own phone. Sorry we missed your call. Leave us a review. Time for your next cut.</p><a href="desk/?s=demo">See the owner page</a></div>
+    <div class="part"><h3><span>On your mirror.</span> The review card.</h3><p>A card with your own code. A customer points a phone at it and lands on your Google page.</p><a href="card/?s=demo">See the review card</a></div>
+  </div>
+</div></section>
+
+<section><div class="wrap">
+  <h2>It only says what you told it.</h2>
+  <ul class="rules">
+    <li>Your prices. Your hours. Nothing made up.</li>
+    <li>If it does not know, it sends the question to you.</li>
+    <li>Requests come to your own number. No new app. No login.</li>
+    <li>Your customers do not sign up for anything.</li>
+  </ul>
+</div></section>
+
+<section class="band"><div class="wrap">
+  <h2>Want it on your shop?</h2>
+  <p>Text Stefan. He sets it up with your real hours and prices.</p>
+  <span class="num">708-682-9676</span>
+  <a class="btn" href="sms:+17086829676?&body=I%20want%20Front%20Desk%20for%20my%20shop.">Text Stefan</a>
+</div></section>
+</main>
+
+<footer class="foot"><div class="wrap">Front Desk by The Plug AI. The plug is in.</div></footer>
+
+<script src="assets/demo-shop.js"></script>
+<script src="assets/frontdesk.js?v=1"></script>
+<script>
+(function () {
+  var shop = window.FD_DEMO, FD = window.FrontDesk;
+  var thread = document.getElementById("thread");
+  ["Are you open right now?", "How much is a haircut and beard?", "Do you take walk-ins?", "Do you take Cash App?"].forEach(function (q) {
+    var a = FD.reply(shop, q);
+    [["ask", q], ["ans", a.text]].forEach(function (m) {
+      var d = document.createElement("div");
+      d.className = "b " + m[0];
+      d.textContent = m[1];
+      thread.appendChild(d);
+    });
+  });
+  var day = FD.dayOptions(shop)[1] || FD.dayOptions(shop)[0];
+  document.getElementById("lands").textContent =
+    FD.bookingText(shop, { name: "Marcus", service: "Haircut & beard", day: day.label, time: "Afternoon" });
+  var desk = FD.mount(shop);
+  document.getElementById("try").addEventListener("click", function () { desk.open(); });
+})();
+</script>
+</body>
+</html>
