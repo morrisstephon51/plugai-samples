@@ -222,3 +222,32 @@ test("a first name that is also a front-desk word stays a name", (t) => {
     t.mock.timers.reset();
   }
 });
+
+test("\"never mind\" in the middle of booking stops the booking", (t) => {
+  for (const words of ["never mind", "Cancel", "nvm"]) {
+    const page = open(t);
+    page.tap("Book a time");
+    const stale = page.buttons("Haircut")[0];
+    page.type(words);
+    assert.equal(stale.disabled, true, words);
+    assert.match(page.lines().at(-1), /^No problem\./, words);
+    page.type("how much is a lining");          // back to plain questions
+    assert.match(page.lines().at(-1) + page.lines().at(-2), /Lining is \$15/, words);
+    assert.equal(page.lines().some((l) => /first name/.test(l)), false, words);
+    t.mock.timers.reset();
+  }
+});
+
+test("\"cancel my appointment\" typed while booking stops the booking and goes to the shop", (t) => {
+  const page = open(t);
+  page.tap("Book a time");
+  page.tap("Haircut");
+  page.type("actually I need to cancel my appointment");
+  const lines = page.lines();
+  assert.ok(lines.some((l) => /can't see or change bookings from here/.test(l)));
+  assert.ok(lines.some((l) => /Hi\. Actually I need to cancel my appointment\. Sent from/.test(l)));
+  assert.equal(lines.filter((l) => l === "What day works?").length, 1, "the day is not asked again");
+  page.type("Saturday");                        // a plain question now, not the day for a booking
+  assert.ok(page.lines().some((l) => /open Saturday from 8 AM to 6 PM/.test(l)));
+  assert.equal(page.lines().some((l) => /What time of day|first name/.test(l)), false, "the booking did not carry on");
+});

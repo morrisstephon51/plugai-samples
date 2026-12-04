@@ -34,6 +34,13 @@
     in: 1, at: 1, cost: 1, price: 1, yall: 1, there: 1, have: 1, any: 1, need: 1, want: 1
   };
 
+  // Someone changing a booking they already have. The front desk can't see the
+  // shop's book, so it never answers these. Their own words go to the shop.
+  var CHANGE = /\b(cancel(s|l?ed|l?ing|l?ations?)?|resched(ule|ules|uled|uling)?|running (late|behind)|(be|im|i am|were|we are) late|late for (my|the|our) (appointment|appt|booking|cut|haircut|time|slot)|cant make it|wont make it|not (going to|gonna) make it|(move|change|push|push back) my (appointment|appt|booking|time|slot))\b/;
+  // Weekly hours say nothing about a holiday or one date on the calendar.
+  var HOLIDAY = /\b(holidays?|christmas|xmas|thanksgiving|new years?|nye|easter|juneteenth|memorial day|labor day|mlk|independence day|4th of july|fourth of july|july 4th|black friday)\b/;
+  var DATE = /\b(jan(uary)?|feb(ruary)?|mar(ch)?|apr(il)?|may|june?|july?|aug(ust)?|sept?(ember)?|oct(ober)?|nov(ember)?|dec(ember)?) \d{1,2}(st|nd|rd|th)?\b|\b(the|on) ([1-9]|[12]\d|3[01])(st|nd|rd|th)\b(?! (st|street|ave|avenue|pl|place|rd|road|blvd|ct|court|dr|drive|and)\b)/;
+  var STOP = /^(cancel|stop|never ?mind|nvm|forget it|no thanks|no thank you|quit|exit)$/;
   // A typed day that already says when ("this afternoon", "saturday at 2").
   var TIMED = /\b(morning|afternoon|evening|night|tonight|noon|midday|lunch|lunchtime|\d{1,2} ?(am|pm)|\d{1,2} \d{2}|(at|around|about|after|before|by) \d{1,2})\b/;
 
@@ -78,6 +85,7 @@
 
   function normalize(text) {
     return (" " + String(text == null ? "" : text).toLowerCase() + " ")
+      .replace(/\bwe[‘’']d\b/g, "we would")   // or dropping the apostrophe leaves "wed" = Wednesday
       .replace(/[‘’']/g, "")
       .replace(/[^a-z0-9$]+/g, " ")
       .replace(/ walkins? /g, " walk in ")
@@ -192,6 +200,25 @@
     });
   }
 
+  // The words left once any menu item the text names in full is taken out, so
+  // a service called "Barber cut" is not read as a question about the barbers.
+  function withoutServices(cfg, text) {
+    var left = words(text);
+    (cfg.services || []).forEach(function (s) {
+      var name = words(s.name).filter(function (w) { return !FILLER[w]; });
+      if (name.length && name.every(function (w) { return left.indexOf(w) >= 0; })) {
+        left = left.filter(function (w) { return name.indexOf(w) < 0; });
+      }
+    });
+    return left.join(" ");
+  }
+
+  // "12/24" style dates. 24/7 is not one.
+  function slashDate(raw) {
+    var m = /(^|[^\d\/])(\d{1,2})\/(\d{1,2})(?![\d\/])/.exec(String(raw));
+    return !!m && +m[2] >= 1 && +m[2] <= 12 && +m[3] >= 1 && +m[3] <= 31;
+  }
+
   function priced(cfg) {
     return (cfg.services || []).filter(function (s) { return s.price; });
   }
@@ -253,6 +280,13 @@
     var t = String(q).trim();
     if (!/[.?!]$/.test(t)) t += ".";
     return "Hi, I have a question: " + t + " Sent from the " + cfg.name + " website.";
+  }
+
+  function changeText(cfg, said) {
+    var t = String(said).trim().replace(/\s+/g, " ");
+    t = t.charAt(0).toUpperCase() + t.slice(1);
+    if (!/[.?!]$/.test(t)) t += ".";
+    return "Hi. " + t + " Sent from the " + cfg.name + " website.";
   }
 
   // One-tap texts the owner sends from their own phone.
@@ -346,6 +380,17 @@
     return { text: text, actions: [{ label: "Book a time", flow: "book" }] };
   }
 
+  function answerChange(cfg, raw) {
+    var ch = channel(cfg), cant = "I can't see or change bookings from here. ";
+    return {
+      text: cant + (ch === "preview" ? "On your real site I'd send this to your phone, like this:"
+        : ch === "sms" ? "Send this to the shop, and add your name and the time you had."
+        : ch === "call" ? "Call the shop and they'll sort it out."
+        : "The shop will sort it out."),
+      actions: sendActions(cfg, changeText(cfg, raw), "Send it to the shop")
+    };
+  }
+
   function custom(cfg, n) {
     var list = cfg.extra || [];
     for (var i = 0; i < list.length; i++) {
@@ -370,6 +415,7 @@
     if (/\b(park|parking)\b/.test(n)) {
       return out("parking", cfg.parking ? { text: cfg.parking, actions: [{ label: "Get directions", href: mapsLink(cfg) }] } : missing(cfg, "parking details are"));
     }
+    if (CHANGE.test(n)) return out("change", answerChange(cfg, raw));
     if (/\b(walk in|do i need an? appointment|do i (need|have) to (book|make)|appointment only|by appointment|without an appointment|no appointment|the wait|busy)\b/.test(n)) {
       return out("walkins", answerWalkIns(cfg));
     }
@@ -379,12 +425,15 @@
     if (/\$|\b(prices?|pricing|costs?|how much|charge|rates?|fee|cheap|expensive)\b/.test(n)) {
       return out("price", answerPrice(cfg, raw));
     }
-    if (/\b(pay|payment|payments|cash|cards?|credit|debit|cashapp|zelle|venmo|apple pay)\b/.test(n)) {
+    var gift = /\bgift (cards?|certificates?)\b/.test(n);
+    if (!gift && /\b(pay|payment|payments|cash|cards?|credit|debit|cashapp|zelle|venmo|apple pay)\b/.test(n)) {
       return out("pay", cfg.payments && cfg.payments.length
         ? { text: "We take " + joinList(cfg.payments) + "." }
         : missing(cfg, "payment options are"));
     }
     if (/\b(open|close|closed|closing|hours?|today|tonight|tomorrow|late|early|what time|when|weekends?|schedule)\b/.test(n) || daysAsked(n, cfg, date).length) {
+      if (HOLIDAY.test(n)) return out("holiday", missing(cfg, "holiday hours are"));
+      if (DATE.test(n) || slashDate(raw)) return out("holiday", missing(cfg, "hours for that date are"));
       return out("hours", answerHours(cfg, n, date));
     }
     if (/\b(where|address|located|location|directions|map|find you|how do i get)\b/.test(n)) {
@@ -404,7 +453,7 @@
       if (cfg.kids === false) return out("kids", { text: "We don't take kids right now." });
       return out("kids", missing(cfg, "anything about kids is"));
     }
-    if (/\b(who|barbers?|stylists?|braiders?|staff|team)\b/.test(n)) {
+    if (/\b(who|barbers?|stylists?|braiders?|staff|team)\b/.test(withoutServices(cfg, raw))) {
       return out("staff", cfg.staff && cfg.staff.length
         ? { text: "You can ask for " + joinList(cfg.staff) + ".", actions: [{ label: "Book a time", flow: "book" }] }
         : missing(cfg, "the team list is"));
@@ -416,7 +465,7 @@
       return out("review", { text: "Thank you. Reviews help a small shop a lot.", actions: [{ label: "Leave a Google review", href: reviewLink(cfg), primary: true }] });
     }
     if (/\b(thanks|thank you|thx|appreciate)\b/.test(n)) return out("thanks", { text: "Anytime. See you at the shop." });
-    if (/^(hi|hey|hello|yo|sup|good (morning|afternoon|evening)|whats up|wassup)\b/.test(n)) {
+    if (/^(hi|hey|hello|yo|sup|good (morning|afternoon|evening)|whats up|wassup|happy holidays?|merry christmas)\b/.test(n)) {
       return out("hello", { text: "Hey. Ask me about hours, prices or booking." });
     }
 
@@ -439,6 +488,7 @@
   function sideQuestion(cfg, raw, date, nameStep) {
     var r = reply(cfg, raw, date);
     if (r.flow || r.intent === "unknown" || r.intent === "empty") return null;
+    if (r.intent === "change") return r;
     if (r.intent === "price" && !nameStep) return r;
     var n = normalize(raw);
     var asks = /\?\s*$/.test(String(raw)) ||
@@ -775,11 +825,16 @@
     }
 
     function flowInput(text) {
+      // "Never mind" stops the booking instead of being booked.
+      if (STOP.test(normalize(text))) { endFlow(); say("No problem. Ask me anything else."); return; }
       // A question gets its answer, then the same booking step again.
       var side = sideQuestion(cfg, text, null, flow.step === "name");
       if (side) {
+        // Changing a booking they already have is not part of making a new one.
+        if (side.intent === "change") endFlow();
         say(side.text);
         actions(side.actions.filter(function (a) { return !a.flow; }));
+        if (!flow) return;
         if (flow.step === "service") return askService();
         if (flow.step === "day") return askDay();
         if (flow.step === "name") return askName();
