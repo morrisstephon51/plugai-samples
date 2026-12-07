@@ -46,8 +46,10 @@
   var HOLIDAY = /\b(holidays?|christmas|xmas|thanksgiving|new years?|nye|easter|juneteenth|memorial day|labor day|mlk|independence day|4th of july|fourth of july|july 4th|black friday)\b/;
   var DATE = /\b(jan(uary)?|feb(ruary)?|mar(ch)?|apr(il)?|may|june?|july?|aug(ust)?|sept?(ember)?|oct(ober)?|nov(ember)?|dec(ember)?) \d{1,2}(st|nd|rd|th)?\b|\b(the|on) ([1-9]|[12]\d|3[01])(st|nd|rd|th)\b(?! (st|street|ave|avenue|pl|place|rd|road|blvd|ct|court|dr|drive|and)\b)/;
   var STOP = /^(cancel|stop|never ?mind|nvm|forget it|no thanks|no thank you|quit|exit)$/;
-  // A typed day that already says when ("this afternoon", "saturday at 2").
-  var TIMED = /\b(morning|afternoon|evening|night|tonight|noon|midday|lunch|lunchtime|\d{1,2} ?(am|pm)|\d{1,2} \d{2}|(at|around|about|after|before|by) \d{1,2})\b/;
+  // The time-of-day choices when the day's hours are not known.
+  var PARTS = ["Morning", "Afternoon", "Evening", "First opening"];
+  // A typed day that already says when ("this afternoon", "saturday at 2", "right now").
+  var TIMED = /\b(morning|afternoon|evening|night|tonight|now|noon|midday|lunch|lunchtime|\d{1,2} ?(am|pm)|\d{1,2} \d{2}|(at|around|about|after|before|by) \d{1,2})\b/;
 
   // ---------- small helpers
 
@@ -809,7 +811,7 @@
       flow.dayIndex = day;
       flow.today = !!today;
       say("What time of day?");
-      options(day == null ? ["Morning", "Afternoon", "Evening", "First opening"] : timeOptions(cfg, day, today ? clock(cfg).mins : null), function (v) {
+      options(day == null ? PARTS : timeOptions(cfg, day, today ? clock(cfg).mins : null), function (v) {
         flow.time = v;
         askName();
       });
@@ -839,6 +841,16 @@
       actions(sendActions(cfg, body, "Send it to the shop"));
     }
 
+    // The words name a part of the day ("evening") the shop is not open for on
+    // that day. Says the hours, so the time can be asked again.
+    function wrongPart(n, day, today, label) {
+      var t = day == null || !cfg.hours ? null : cfg.hours[day], part = partAsked(n), c = clock(cfg);
+      if (!t || !part || timeOptions(cfg, day, today ? c.mins : null).indexOf(part) >= 0) return false;
+      say(today && c.mins >= t[0] ? "We're open until " + fmtTime(t[1]) + " today."
+        : "We're open " + label + " from " + hoursFor(cfg, day) + ".");
+      return true;
+    }
+
     // A day typed in gets the same care as a tapped one: a day the shop is
     // closed is not booked, today is not booked once it is too late, and the
     // time of day has to be one the shop is open for.
@@ -864,10 +876,7 @@
             : "We close at " + fmtTime(t[1]) + " today, so it's too late to book for today.");
           return askDay();
         }
-        var part = partAsked(n);
-        if (t && part && timeOptions(cfg, one, today ? c.mins : null).indexOf(part) < 0) {
-          say(today && c.mins >= t[0] ? "We're open until " + fmtTime(t[1]) + " today."
-            : "We're open " + label + " from " + hoursFor(cfg, one) + ".");
+        if (wrongPart(n, one, today, label)) {
           flow.day = today ? "Today" : tomorrow ? "Tomorrow" : DAYS[one];
           return askTime(one, today);
         }
@@ -877,6 +886,22 @@
       if (TIMED.test(n)) { flow.time = null; return askName(); }
       if (one == null) return askTime(null);
       askTime(one, today);
+    }
+
+    // Words typed where a time of day was asked for, after a day is picked.
+    function typedTime(text) {
+      var n = normalize(text), day = flow.dayIndex;
+      // A day typed here ("actually Sunday") is a new answer to "What day
+      // works?", so it gets every check a typed day gets.
+      if (daysAsked(n, cfg).length || /\bthis (morning|afternoon|evening)\b/.test(n)) return typedDay(text);
+      var label = flow.today ? "today" : /^tomorrow$/i.test(flow.day) ? "tomorrow" : DAYS[day];
+      if (wrongPart(n, day, flow.today, label)) return askTime(day, flow.today);
+      // A choice typed out word for word is the same as tapping it.
+      var offered = day == null ? PARTS : timeOptions(cfg, day, flow.today ? clock(cfg).mins : null);
+      var pick = offered.filter(function (o) { return o.toLowerCase() === n; })[0];
+      if (pick) flow.time = pick;
+      else { flow.time = null; flow.day = flow.day + " " + text; }
+      askName();
     }
 
     function flowInput(text) {
@@ -898,7 +923,7 @@
       if (flow.step === "name") { flow.name = text.replace(/\s+/g, " ").slice(0, 40); return finishBooking(); }
       if (flow.step === "service") { flow.service = text; return askDay(); }
       if (flow.step === "day") return typedDay(text);
-      if (flow.step === "time") { flow.time = null; flow.day = flow.day + " " + text; return askName(); }
+      if (flow.step === "time") return typedTime(text);
     }
 
     form.addEventListener("submit", function (ev) {
