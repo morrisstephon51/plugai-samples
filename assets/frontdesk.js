@@ -842,11 +842,14 @@
     }
 
     // The words name a part of the day ("evening") the shop is not open for on
-    // that day. Says the hours, so the time can be asked again.
+    // that day, or one that is already over today. Says why, so the time can be
+    // asked again. With no hours on file, only the clock can rule a part out.
     function wrongPart(n, day, today, label) {
       var t = day == null || !cfg.hours ? null : cfg.hours[day], part = partAsked(n), c = clock(cfg);
-      if (!t || !part || timeOptions(cfg, day, today ? c.mins : null).indexOf(part) >= 0) return false;
-      say(today && c.mins >= t[0] ? "We're open until " + fmtTime(t[1]) + " today."
+      if (day == null || (cfg.hours && !t) || !part) return false;
+      if (timeOptions(cfg, day, today ? c.mins : null).indexOf(part) >= 0) return false;
+      say(!t ? "The " + part.toLowerCase() + " is over for today."
+        : today && c.mins >= t[0] ? "We're open until " + fmtTime(t[1]) + " today."
         : "We're open " + label + " from " + hoursFor(cfg, day) + ".");
       return true;
     }
@@ -876,10 +879,16 @@
             : "We close at " + fmtTime(t[1]) + " today, so it's too late to book for today.");
           return askDay();
         }
-        if (wrongPart(n, one, today, label)) {
-          flow.day = today ? "Today" : tomorrow ? "Tomorrow" : DAYS[one];
-          return askTime(one, today);
+        // "Right now" before the doors open: say when they do, and ask the time again.
+        if (today && /\bnow\b/.test(n) && c.mins < t[0]) {
+          say("We open at " + fmtTime(t[0]) + " today.");
+          flow.day = "Today";
+          return askTime(one, true);
         }
+      }
+      if (one != null && wrongPart(n, one, today, label)) {
+        flow.day = today ? "Today" : tomorrow ? "Tomorrow" : DAYS[one];
+        return askTime(one, today);
       }
       flow.day = text;
       // The time came with the day ("this afternoon"), so it isn't asked again.

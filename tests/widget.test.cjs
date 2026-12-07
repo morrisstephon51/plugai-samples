@@ -625,3 +625,137 @@ test("a choice typed out word for word reads the same as the tapped one", (t) =>
     t.mock.timers.reset();
   }
 });
+
+test("a shop with no hours listed still knows which part of today is over", (t) => {
+  const noHours = { ...shop, hours: null };
+  const thu1pm = new Date("2026-12-03T19:00:00Z"), thu530pm = new Date("2026-12-03T23:30:00Z");
+  // 1 PM: the Today buttons have no Morning, and typing it is not booked either.
+  for (const words of ["morning", "Morning", "in the morning"]) {
+    const page = open(t, thu1pm, noHours);
+    page.tap("Book a time");
+    page.tap("Haircut");
+    page.tap("Today");
+    assert.deepEqual(page.choices(), ["Afternoon", "Evening", "First opening"]);
+    page.type(words);
+    assert.deepEqual(page.lines().slice(-3, -1), ["The morning is over for today.", "What time of day?"], words);
+    assert.deepEqual(page.choices(), ["Afternoon", "Evening", "First opening"], words);
+    assert.equal(page.lines().some((l) => /first name/.test(l)), false, words + ": no name asked yet");
+    page.tap("Afternoon");
+    page.type("Dee");
+    const all = page.lines().join("\n");
+    assert.match(all, /Hi, it's Dee\. Can I book a Haircut for this afternoon\?/, words);
+    assert.doesNotMatch(all, /Can I book[^\n]*morning/i, words);
+    t.mock.timers.reset();
+  }
+  // 5:30 PM: the afternoon is gone too.
+  let page = open(t, thu530pm, noHours);
+  page.tap("Book a time");
+  page.tap("Haircut");
+  page.tap("Today");
+  assert.deepEqual(page.choices(), ["Evening", "First opening"]);
+  page.type("afternoon");
+  assert.deepEqual(page.lines().slice(-3, -1), ["The afternoon is over for today.", "What time of day?"]);
+  assert.deepEqual(page.choices(), ["Evening", "First opening"]);
+  t.mock.timers.reset();
+  // The same words typed as the day ("this morning") get the same answer.
+  for (const words of ["this morning", "today in the morning"]) {
+    page = open(t, thu1pm, noHours);
+    page.tap("Book a time");
+    page.tap("Haircut");
+    page.type(words);
+    assert.deepEqual(page.lines().slice(-3, -1), ["The morning is over for today.", "What time of day?"], words);
+    assert.deepEqual(page.choices(), ["Afternoon", "Evening", "First opening"], words);
+    page.tap("Evening");
+    page.type("Dee");
+    const all = page.lines().join("\n");
+    assert.match(all, /Can I book a Haircut for this evening\?/, words);
+    assert.doesNotMatch(all, /Can I book[^\n]*morning/i, words);
+    t.mock.timers.reset();
+  }
+  // What can still happen goes through as before: later today, or any part of another day.
+  for (const [now, day, words, reads] of [
+    [thu1pm, "Today", "afternoon", "for this afternoon"],
+    [thu1pm, "Today", "tonight", "for tonight"],
+    [thu1pm, "Tomorrow", "morning", "for tomorrow morning"],
+    [thu530pm, "Saturday", "afternoon", "for Saturday afternoon"],
+    [thu1pm, null, "tomorrow morning", "for tomorrow morning"],
+    [thu1pm, null, "saturday morning", "for saturday morning"],
+    [thu1pm, null, "this afternoon", "for this afternoon"],
+    [new Date("2026-12-03T15:00:00Z"), "Today", "morning", "for this morning"]
+  ]) {
+    page = open(t, now, noHours);
+    page.tap("Book a time");
+    page.tap("Haircut");
+    if (day) page.tap(day);
+    page.type(words);
+    assert.equal(page.lines().at(-1), "And your first name?", day + " " + words);
+    page.type("Dee");
+    assert.ok(page.lines().join("\n").includes("Can I book a Haircut " + reads + "?"), day + " " + words + ": " + page.lines().at(-2));
+    t.mock.timers.reset();
+  }
+});
+
+test("\"right now\" before the shop opens is not booked", (t) => {
+  // Thursday opens at 9 AM. At 7 AM nobody is there to take someone right now.
+  const thu7am = new Date("2026-12-03T13:00:00Z");
+  for (const [tapped, words] of [[null, "right now"], [null, "now"], [null, "Right now please"], ["Today", "right now"], ["Today", "now"], ["Saturday", "right now"]]) {
+    const page = open(t, thu7am);
+    page.tap("Book a time");
+    page.tap("Haircut");
+    if (tapped) page.tap(tapped);
+    page.type(words);
+    assert.deepEqual(page.lines().slice(-3, -1), ["We open at 9 AM today.", "What time of day?"], tapped + " " + words);
+    assert.deepEqual(page.choices(), ["Morning", "Afternoon", "Evening", "First opening"], tapped + " " + words);
+    assert.equal(page.lines().some((l) => /first name/.test(l)), false, tapped + " " + words + ": no name asked yet");
+    page.tap("First opening");
+    page.type("Dee");
+    const all = page.lines().join("\n");
+    assert.match(all, /Hi, it's Dee\. Can I book a Haircut for the first opening today\?/, tapped + " " + words);
+    assert.doesNotMatch(all, /Can I book[^\n]*\bnow\b/i, tapped + " " + words);
+    t.mock.timers.reset();
+  }
+  // To the minute: 8:59 is before opening, 9:00 is open.
+  let page = open(t, new Date("2026-12-03T14:59:00Z"));
+  page.tap("Book a time");
+  page.tap("Haircut");
+  page.type("right now");
+  assert.deepEqual(page.lines().slice(-3, -1), ["We open at 9 AM today.", "What time of day?"]);
+  t.mock.timers.reset();
+  page = open(t, new Date("2026-12-03T15:00:00Z"));
+  page.tap("Book a time");
+  page.tap("Haircut");
+  page.type("right now");
+  assert.equal(page.lines().at(-1), "And your first name?");
+  page.type("Dee");
+  assert.match(page.lines().join("\n"), /Can I book a Haircut for right now\?/);
+  t.mock.timers.reset();
+  // The time is asked again for today itself: a Thursday that ends at 2 PM has no Evening,
+  // and typing it gets today's hours.
+  const shortThu = { ...shop, hours: shop.hours.map((h, i) => (i === 3 ? [540, 840] : h)) };
+  page = open(t, thu7am, shortThu);
+  page.tap("Book a time");
+  page.tap("Haircut");
+  page.type("right now");
+  assert.deepEqual(page.lines().slice(-3, -1), ["We open at 9 AM today.", "What time of day?"]);
+  assert.deepEqual(page.choices(), ["Morning", "Afternoon", "First opening"]);
+  page.type("evening");
+  assert.deepEqual(page.lines().slice(-3, -1), ["We're open today from 9 AM to 2 PM.", "What time of day?"]);
+  assert.deepEqual(page.choices(), ["Morning", "Afternoon", "First opening"]);
+  t.mock.timers.reset();
+  // Before opening, a part of today the shop is open for is still fine.
+  page = open(t, thu7am);
+  page.tap("Book a time");
+  page.tap("Haircut");
+  page.type("this morning");
+  assert.equal(page.lines().at(-1), "And your first name?");
+  page.type("Dee");
+  assert.match(page.lines().join("\n"), /Can I book a Haircut for this morning\?/);
+  t.mock.timers.reset();
+  // A shop with no hours on file can't know when it opens, so the words go through.
+  page = open(t, thu7am, { ...shop, hours: null });
+  page.tap("Book a time");
+  page.tap("Haircut");
+  page.type("right now");
+  page.type("Dee");
+  assert.match(page.lines().join("\n"), /Can I book a Haircut for right now\?/);
+});
