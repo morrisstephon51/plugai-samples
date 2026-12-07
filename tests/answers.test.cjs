@@ -63,10 +63,40 @@ test("a change request follows the route the shop has", () => {
   assert.equal(preview.actions.some((a) => a.href && a.href.startsWith("sms:+1773")), false, "a sample sends nothing to the shop");
 });
 
-test("a cancellation fee is the shop's to answer, not the price list", () => {
-  const r = ask("is there a cancellation fee");
-  assert.equal(r.intent, "change");
-  assert.doesNotMatch(r.text, /\$30/);
+test("a cancellation, late or no-show fee is the shop's rule to give, not the price list", () => {
+  for (const q of [
+    "is there a cancellation fee",
+    "Do you have a cancellation fee?",
+    "what's your cancellation policy",
+    "do you charge if I cancel",
+    "is there a late fee",
+    "no show fee",
+    "do you charge for no shows",
+    "what is your no show policy"
+  ]) {
+    const r = ask(q);
+    assert.equal(r.intent, "policy", q);
+    assert.match(r.text, /I don't have the shop's policy on that, and I'd rather not guess/, q);
+    assert.doesNotMatch(r.text, /\$\d|can't see or change bookings|We're open/, q);
+  }
+  // The question itself is what the shop receives, not a request to change a booking.
+  assert.equal(sent(ask("Do you have a cancellation fee?")),
+    "Hi, I have a question: Do you have a cancellation fee? Sent from the Corner Chair Barbershop website.");
+  // A shop that gave its rule has it read back.
+  const taught = { ...shop, extra: [{ q: ["cancellation fee", "cancel"], a: "Cancel a day ahead and there's no charge." }] };
+  assert.equal(ask("is there a cancellation fee", taught).text, "Cancel a day ahead and there's no charge.");
+  // Prices and real change requests are untouched.
+  assert.equal(ask("how much do you charge for a haircut").intent, "price");
+  assert.equal(ask("I need to cancel my appointment").intent, "change");
+  assert.equal(ask("i'm running late").intent, "change");
+});
+
+test("the day after tomorrow is not tomorrow", () => {
+  // Friday here: tomorrow is Saturday (open), the day after is Sunday (closed).
+  assert.match(ask("are you open tomorrow").text, /open Saturday from 8 AM to 6 PM/);
+  const r = ask("are you open the day after tomorrow");
+  assert.match(r.text, /closed Sunday/);
+  assert.doesNotMatch(r.text, /Saturday/);
 });
 
 test("booking and hours words still mean what they meant", () => {

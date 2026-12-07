@@ -37,6 +37,11 @@
   // Someone changing a booking they already have. The front desk can't see the
   // shop's book, so it never answers these. Their own words go to the shop.
   var CHANGE = /\b(cancel(s|l?ed|l?ing|l?ations?)?|resched(ule|ules|uled|uling)?|running (late|behind)|(be|im|i am|were|we are) late|late for (my|the|our) (appointment|appt|booking|cut|haircut|time|slot)|cant make it|wont make it|not (going to|gonna) make it|(move|change|push|push back) my (appointment|appt|booking|time|slot))\b/;
+  // What the shop charges or expects when someone cancels, runs late or does
+  // not show. That is the shop's rule to give, not a change to a booking.
+  var POLICY = /\b(fees?|policy|policies|charges?|penalty|penalties)\b/;
+  var POLICY_NAMED = /\b(late|no show|missed appointment|cancell?ation) (fees?|policy|policies|charges?|penalty|penalties)\b/;
+  var NO_SHOW = /\bno shows?\b/;
   // Weekly hours say nothing about a holiday or one date on the calendar.
   var HOLIDAY = /\b(holidays?|christmas|xmas|thanksgiving|new years?|nye|easter|juneteenth|memorial day|labor day|mlk|independence day|4th of july|fourth of july|july 4th|black friday)\b/;
   var DATE = /\b(jan(uary)?|feb(ruary)?|mar(ch)?|apr(il)?|may|june?|july?|aug(ust)?|sept?(ember)?|oct(ober)?|nov(ember)?|dec(ember)?) \d{1,2}(st|nd|rd|th)?\b|\b(the|on) ([1-9]|[12]\d|3[01])(st|nd|rd|th)\b(?! (st|street|ave|avenue|pl|place|rd|road|blvd|ct|court|dr|drive|and)\b)/;
@@ -143,7 +148,8 @@
   function daysAsked(n, cfg, date) {
     var c = clock(cfg, date), out = [];
     if (/\b(today|tonight|now)\b/.test(n)) out.push(c.day);
-    if (/\btomorrow\b/.test(n)) out.push((c.day + 1) % 7);
+    if (/\bday after tomorrow\b/.test(n)) out.push((c.day + 2) % 7);
+    else if (/\btomorrow\b/.test(n)) out.push((c.day + 1) % 7);
     if (/\bweekends?\b/.test(n)) out.push(5, 6);
     DAY_WORDS.forEach(function (re, i) { if (re.test(n) && out.indexOf(i) < 0) out.push(i); });
     return out;
@@ -170,6 +176,13 @@
     if (t[1] > 1020) out.push("Evening");
     out.push("First opening");
     return out;
+  }
+
+  // The part of the day a typed answer names, as the choice it matches.
+  function partAsked(n) {
+    return /\bmorning\b/.test(n) ? "Morning"
+      : /\bafternoon\b/.test(n) ? "Afternoon"
+      : /\b(evening|tonight|night)\b/.test(n) ? "Evening" : null;
   }
 
   // ---------- services
@@ -391,6 +404,18 @@
     };
   }
 
+  function answerPolicy(cfg, raw) {
+    var ch = channel(cfg);
+    return {
+      text: "I don't have the shop's policy on that, and I'd rather not guess. " +
+        (ch === "preview" ? "On your real site I'd send the question to your phone, like this:"
+        : ch === "sms" ? "Send it to the shop and they'll answer you directly."
+        : ch === "call" ? "Call the shop and they'll tell you."
+        : "The shop will tell you."),
+      actions: sendActions(cfg, questionText(cfg, raw), "Text your question")
+    };
+  }
+
   function custom(cfg, n) {
     var list = cfg.extra || [];
     for (var i = 0; i < list.length; i++) {
@@ -415,6 +440,7 @@
     if (/\b(park|parking)\b/.test(n)) {
       return out("parking", cfg.parking ? { text: cfg.parking, actions: [{ label: "Get directions", href: mapsLink(cfg) }] } : missing(cfg, "parking details are"));
     }
+    if (POLICY_NAMED.test(n) || ((CHANGE.test(n) || NO_SHOW.test(n)) && POLICY.test(n))) return out("policy", answerPolicy(cfg, raw));
     if (CHANGE.test(n)) return out("change", answerChange(cfg, raw));
     if (/\b(walk in|do i need an? appointment|do i (need|have) to (book|make)|appointment only|by appointment|without an appointment|no appointment|the wait|busy)\b/.test(n)) {
       return out("walkins", answerWalkIns(cfg));
@@ -488,7 +514,7 @@
   function sideQuestion(cfg, raw, date, nameStep) {
     var r = reply(cfg, raw, date);
     if (r.flow || r.intent === "unknown" || r.intent === "empty") return null;
-    if (r.intent === "change") return r;
+    if (r.intent === "change" || r.intent === "policy") return r;
     if (r.intent === "price" && !nameStep) return r;
     var n = normalize(raw);
     var asks = /\?\s*$/.test(String(raw)) ||
@@ -813,15 +839,44 @@
       actions(sendActions(cfg, body, "Send it to the shop"));
     }
 
-    // A day typed in gets the same care as a tapped one: that day's hours, and
-    // for today only what is left of it.
+    // A day typed in gets the same care as a tapped one: a day the shop is
+    // closed is not booked, today is not booked once it is too late, and the
+    // time of day has to be one the shop is open for.
     function typedDay(text) {
-      var n = normalize(text), asked = daysAsked(n, cfg);
+      var n = normalize(text), c = clock(cfg), asked = daysAsked(n, cfg);
+      // "This afternoon" means today without saying the word.
+      var soon = /\bthis (morning|afternoon|evening)\b/.test(n);
+      if (soon && !asked.length) asked = [c.day];
+      var one = asked.length === 1 ? asked[0] : null;
+      var today = one === c.day && (soon || /\b(today|tonight|now)\b/.test(n));
+      var tomorrow = !today && one === (c.day + 1) % 7 && /\btomorrow\b/.test(n);
+      var label = today ? "today" : tomorrow ? "tomorrow" : one == null ? "" : DAYS[one];
+      if (cfg.hours && asked.length) {
+        var shut = asked.filter(function (d) { return !cfg.hours[d]; });
+        if (shut.length === asked.length) {
+          say("We're closed " + (label || joinList(shut.map(function (d) { return DAYS[d]; }))) + ".");
+          return askDay();
+        }
+        var t = one == null ? null : cfg.hours[one];
+        // The same cut-off the Today button has: half an hour before closing.
+        if (today && c.mins >= t[1] - 30) {
+          say(c.mins >= t[1] ? "We closed at " + fmtTime(t[1]) + " today."
+            : "We close at " + fmtTime(t[1]) + " today, so it's too late to book for today.");
+          return askDay();
+        }
+        var part = partAsked(n);
+        if (t && part && timeOptions(cfg, one, today ? c.mins : null).indexOf(part) < 0) {
+          say(today && c.mins >= t[0] ? "We're open until " + fmtTime(t[1]) + " today."
+            : "We're open " + label + " from " + hoursFor(cfg, one) + ".");
+          flow.day = today ? "Today" : tomorrow ? "Tomorrow" : DAYS[one];
+          return askTime(one, today);
+        }
+      }
       flow.day = text;
       // The time came with the day ("this afternoon"), so it isn't asked again.
       if (TIMED.test(n)) { flow.time = null; return askName(); }
-      if (asked.length !== 1) return askTime(null);
-      askTime(asked[0], asked[0] === clock(cfg).day && /\b(today|now)\b/.test(n));
+      if (one == null) return askTime(null);
+      askTime(one, today);
     }
 
     function flowInput(text) {

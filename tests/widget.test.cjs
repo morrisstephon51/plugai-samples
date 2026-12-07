@@ -251,3 +251,156 @@ test("\"cancel my appointment\" typed while booking stops the booking and goes t
   assert.ok(page.lines().some((l) => /open Saturday from 8 AM to 6 PM/.test(l)));
   assert.equal(page.lines().some((l) => /What time of day|first name/.test(l)), false, "the booking did not carry on");
 });
+
+// The day buttons leave out a day the shop is closed. A typed day gets the same check.
+test("a typed day the shop is closed is not booked", (t) => {
+  for (const [words, says] of [
+    ["Sunday", "We're closed Sunday."],
+    ["sun", "We're closed Sunday."],
+    ["Sunday at 2", "We're closed Sunday."],
+    ["monday morning", "We're closed Monday."],
+    ["sunday or monday", "We're closed Monday and Sunday."]
+  ]) {
+    const page = open(t);
+    page.tap("Book a time");
+    page.tap("Haircut");
+    page.type(words);
+    assert.deepEqual(page.lines().slice(-3, -1), [says, "What day works?"], words);
+    assert.deepEqual(page.choices(), ["Today", "Tomorrow", "Saturday", "Tuesday", "Wednesday"], words);
+    assert.equal(page.lines().some((l) => /What time of day|first name/.test(l)), false, words + ": no time or name asked for a closed day");
+    page.tap("Saturday");                       // the booking carries on with a day the shop is open
+    page.tap("Morning");
+    page.type("Dee");
+    const all = page.lines().join("\n");
+    assert.match(all, /Hi, it's Dee\. Can I book a Haircut for Saturday morning\?/, words);
+    assert.doesNotMatch(all, /Can I book a Haircut for (sun|mon)/i, words);
+    t.mock.timers.reset();
+  }
+  // Saturday afternoon: tomorrow is Sunday.
+  let page = open(t, new Date("2026-12-05T21:00:00Z"));
+  page.tap("Book a time");
+  page.tap("Haircut");
+  page.type("tomorrow");
+  assert.deepEqual(page.lines().slice(-3, -1), ["We're closed tomorrow.", "What day works?"]);
+  t.mock.timers.reset();
+  // Two days, one of them open: the shop gets both and picks.
+  page = open(t);
+  page.tap("Book a time");
+  page.tap("Haircut");
+  page.type("saturday or sunday");
+  assert.equal(page.lines().at(-2), "What time of day?");
+  assert.equal(page.lines().some((l) => /We're closed/.test(l)), false);
+  page.tap("Morning");
+  page.type("Dee");
+  assert.match(page.lines().join("\n"), /Can I book a Haircut for saturday or sunday morning\?/);
+});
+
+test("today typed on a day the shop is closed, or after it has closed, is not booked", (t) => {
+  // Sunday at noon: closed all day.
+  for (const words of ["today", "this afternoon", "tonight", "today at 5"]) {
+    const page = open(t, new Date("2026-12-06T18:00:00Z"));
+    page.tap("Book a time");
+    page.tap("Haircut");
+    page.type(words);
+    assert.deepEqual(page.lines().slice(-3, -1), ["We're closed today.", "What day works?"], words);
+    t.mock.timers.reset();
+  }
+  // Thursday closes at 7 PM. The Today button goes away at 6:30, so typing it gets the same answer.
+  for (const [now, says] of [
+    ["2026-12-04T00:45:00Z", "We close at 7 PM today, so it's too late to book for today."],   // 6:45 PM
+    ["2026-12-04T03:00:00Z", "We closed at 7 PM today."]                                        // 9 PM
+  ]) {
+    for (const words of ["today", "tonight", "this evening", "right now"]) {
+      const page = open(t, new Date(now));
+      page.tap("Book a time");
+      page.tap("Haircut");
+      page.type(words);
+      assert.deepEqual(page.lines().slice(-3, -1), [says, "What day works?"], words + " at " + now);
+      assert.equal(page.choices().includes("Today"), false, words);
+      assert.equal(page.lines().some((l) => /What time of day|first name/.test(l)), false, words);
+      t.mock.timers.reset();
+    }
+  }
+  // Five minutes earlier the Today button is still there, and typing it still works.
+  const page = open(t, new Date("2026-12-04T00:25:00Z"));     // 6:25 PM
+  page.tap("Book a time");
+  page.tap("Haircut");
+  page.type("today");
+  assert.deepEqual(page.choices(), ["Evening", "First opening"]);
+});
+
+test("a typed time of day the shop is not open for is not booked", (t) => {
+  // 3 PM Thursday: this morning is gone.
+  let page = open(t);
+  page.tap("Book a time");
+  page.tap("Haircut");
+  page.type("this morning");
+  assert.deepEqual(page.lines().slice(-3, -1), ["We're open until 7 PM today.", "What time of day?"]);
+  assert.deepEqual(page.choices(), ["Afternoon", "Evening", "First opening"]);
+  page.tap("Afternoon");
+  page.type("Dee");
+  assert.match(page.lines().join("\n"), /Hi, it's Dee\. Can I book a Haircut for this afternoon\?/);
+  assert.doesNotMatch(page.lines().join("\n"), /Can I book a Haircut for this morning/);
+  t.mock.timers.reset();
+  // Saturday closes at 2 PM here, so there is no Saturday night.
+  const shortSat = { ...shop, hours: shop.hours.map((h, i) => (i === 5 ? [540, 840] : h)) };
+  page = open(t, thu3pm, shortSat);
+  page.tap("Book a time");
+  page.tap("Haircut");
+  page.type("saturday night");
+  assert.deepEqual(page.lines().slice(-3, -1), ["We're open Saturday from 9 AM to 2 PM.", "What time of day?"]);
+  assert.deepEqual(page.choices(), ["Morning", "Afternoon", "First opening"]);
+  page.tap("Morning");
+  page.type("Dee");
+  assert.match(page.lines().join("\n"), /Can I book a Haircut for Saturday morning\?/);
+  t.mock.timers.reset();
+  // A shop with no hours on file can't check any of this, so the words go through as typed.
+  page = open(t, thu3pm, { ...shop, hours: null });
+  page.tap("Book a time");
+  page.tap("Haircut");
+  page.type("sunday night");
+  page.type("Dee");
+  assert.match(page.lines().join("\n"), /Can I book a Haircut for sunday night\?/);
+});
+
+test("the day after tomorrow, typed as the day, is not read as tomorrow", (t) => {
+  // Friday 3 PM: tomorrow is Saturday (open), the day after is Sunday (closed).
+  let page = open(t, new Date("2026-12-04T21:00:00Z"));
+  page.tap("Book a time");
+  page.tap("Haircut");
+  page.type("day after tomorrow");
+  assert.deepEqual(page.lines().slice(-3, -1), ["We're closed Sunday.", "What day works?"]);
+  t.mock.timers.reset();
+  // Sunday noon: tomorrow is Monday (closed), the day after is Tuesday (open).
+  page = open(t, new Date("2026-12-06T18:00:00Z"));
+  page.tap("Book a time");
+  page.tap("Haircut");
+  page.type("the day after tomorrow");
+  assert.equal(page.lines().at(-2), "What time of day?");
+  assert.deepEqual(page.choices(), ["Morning", "Afternoon", "Evening", "First opening"]);
+});
+
+test("a fee or policy question typed while booking is answered and the booking carries on", (t) => {
+  const page = open(t);
+  page.tap("Book a time");
+  page.type("what is your no show policy");
+  const lines = page.lines();
+  assert.ok(lines.some((l) => /I don't have the shop's policy on that/.test(l)));
+  assert.ok(lines.some((l) => /Hi, I have a question: what is your no show policy\. Sent from/.test(l)));
+  assert.equal(lines.at(-2), "What do you need?");
+  page.tap("Haircut");
+  page.tap("Tomorrow");
+  page.tap("Morning");
+  page.type("Dee");
+  const all = page.lines().join("\n");
+  assert.match(all, /Hi, it's Dee\. Can I book a Haircut for tomorrow morning\?/);
+  assert.doesNotMatch(all, /Can I book a what is your/);
+  t.mock.timers.reset();
+  // Not worded as a question, and still not taken as the service.
+  const two = open(t);
+  two.tap("Book a time");
+  two.type("cancellation policy");
+  assert.ok(two.lines().some((l) => /I don't have the shop's policy on that/.test(l)));
+  assert.equal(two.lines().at(-2), "What do you need?");
+  assert.equal(two.lines().some((l) => /What day works/.test(l)), false, "it was not taken as the service");
+});
